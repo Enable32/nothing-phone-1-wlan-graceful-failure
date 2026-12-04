@@ -8,9 +8,11 @@ import json
 import os
 from pathlib import Path
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,9 +35,10 @@ def fake_android(state_path, timeout_seconds, args):
     elif args[:2] != ['cmd', 'wifi']:
         raise AssertionError(('unexpected command', args))
     elif command == 'help':
-        output = '\n'.join('  ' + n for n in [
+        output = 'Wi-Fi (wifi) commands:\n' + '\n'.join('  ' + n for n in [
             'status', 'start-scan', 'list-scan-results', 'set-wifi-enabled enabled|disabled'
         ] + ([] if scenario == 'unsupported' else ['trigger-recovery']))
+        code = 255  # Real device/AOSP default help result, not a Binder failure.
     elif command == 'status':
         if scenario == 'binder' or (scenario == 'binder_after' and state['attempts']):
             output = 'cmd: Failure calling service wifi: FAILED_TRANSACTION'
@@ -44,7 +47,7 @@ def fake_android(state_path, timeout_seconds, args):
         else:
             enabled = scenario != 'disabled' or state.get('enable_requested', False)
             output = 'Wifi is ' + ('enabled' if enabled else 'disabled')
-            if scenario == 'connected' and state['attempts'] and state['clock'] >= state['trigger'] + 7:
+            if scenario == 'already_connected' or (scenario == 'connected' and state['attempts'] and state['clock'] >= state['trigger'] + 7):
                 output += '\nWifi is connected to "Test AP"'
     elif command == 'set-wifi-enabled':
         assert args == ['cmd', 'wifi', 'set-wifi-enabled', 'enabled']
@@ -164,6 +167,12 @@ exit 0
         self.assertEqual(s['attempts'], 1)
         self.assertIn('FINAL_OUTCOME=connected FINAL_RC=0', s['stdout'])
 
+    def test_existing_connection_is_not_restarted(self):
+        s = self.run_recovery('already_connected')
+        self.assertEqual(s['attempts'], 0)
+        self.assertIn('FINAL_OUTCOME=already_connected FINAL_RC=0', s['stdout'])
+        self.assertEqual(s['calls'], [['cmd', 'wifi', 'help'], ['cmd', 'wifi', 'status']])
+
     def test_cached_scan_and_enabled_switch_do_not_succeed(self):
         s = self.run_recovery('stale')
         self.assertEqual(s['attempts'], 3)
@@ -226,6 +235,103 @@ exit 0
         self.assertEqual(s['attempts'], 0)
         self.assertFalse(s['calls'])
         self.assertIn('second run was cancelled', s['stdout'])
+
+
+class CommandTransportTests(unittest.TestCase):
+    """Use a real child and timeout, not the fake Android timeout function."""
+
+    def run_command(self, command, output, code=0, delay=0, deadline=8):
+        with tempfile.TemporaryDirectory() as d:
+            temp = Path(d)
+            child = temp / 'cmd'
+            child.write_text('''#!/usr/bin/env python3
+import json, os, sys, time
+from pathlib import Path
+fds = {str(n): dict(mode=os.fstat(n).st_mode,
+                   path=os.readlink('/proc/self/fd/' + str(n))) for n in range(3)}
+Path(os.environ['FD_REPORT']).write_text(json.dumps(fds))
+sys.stdout.write(os.environ['COMMAND_OUTPUT'])
+sys.stdout.flush()
+time.sleep(float(os.environ['COMMAND_DELAY']))
+sys.exit(int(os.environ['COMMAND_CODE']))
+''')
+            child.chmod(0o755)
+            parent_input = temp / 'parent_input'
+            parent_input.write_text('must not become child stdin\n')
+            parent_output = temp / 'parent_output'
+            runner = f'''
+RU=0
+. {shlex.quote(str(MODULE / 'lib/wifi_recovery.sh'))}
+REC_WORK={shlex.quote(str(temp))}
+REC_LOG={shlex.quote(str(temp / 'report'))}
+REC_STARTED=0
+REC_DEADLINE={deadline}
+rec_cancelled() {{ return 1; }}
+rec_budget() {{ REC_SECOND=0; return 0; }}
+rec_command {shlex.join(command)}
+RC=$?
+printf 'RESULT=%s COMMAND_RC=%s OUTCOME=%s\n' "$RC" "$REC_COMMAND_RC" "$REC_OUTCOME"
+'''
+            env = dict(os.environ, PATH=str(temp) + ':' + os.environ['PATH'],
+                       FD_REPORT=str(temp / 'fds'), COMMAND_OUTPUT=output,
+                       COMMAND_CODE=str(code), COMMAND_DELAY=str(delay))
+            started = time.monotonic()
+            with parent_input.open() as inp, parent_output.open('w') as out:
+                result = subprocess.run(['sh', '-c', runner], stdin=inp, stdout=out,
+                                        stderr=out, env=env, timeout=5)
+            self.assertEqual(result.returncode, 0, parent_output.read_text())
+            return dict(result=parent_output.read_text(),
+                        output=(temp / 'command').read_text(),
+                        log=(temp / 'report').read_text(),
+                        fds=json.loads((temp / 'fds').read_text()),
+                        elapsed=time.monotonic() - started)
+
+    def test_stdio_is_null_and_pipe_despite_redirected_parent(self):
+        # Literal metacharacters must be logged, never interpreted by a shell.
+        output = 'Wifi is enabled\n$HOME $(false) `false` 100%\\literal\n'
+        s = self.run_command(['cmd', 'wifi', 'status'], output)
+        self.assertIn('RESULT=0 COMMAND_RC=0', s['result'])
+        self.assertEqual(s['output'], output)
+        self.assertEqual(s['fds']['0']['path'], '/dev/null')
+        self.assertTrue(stat.S_ISCHR(s['fds']['0']['mode']))
+        for fd in ['1', '2']:
+            self.assertTrue(stat.S_ISFIFO(s['fds'][fd]['mode']), s['fds'])
+        self.assertEqual(s['fds']['1']['path'], s['fds']['2']['path'])
+
+    def test_help_255_exception_is_narrow_and_error_checked(self):
+        header = 'Wi-Fi (wifi) commands:\n  status\n'
+        cases = [(['cmd', 'wifi', 'help'], header, 0),
+                 (['cmd', 'wifi', 'help'], '', 1),
+                 (['cmd', 'wifi', 'help', 'extra'], header, 1),
+                 (['cmd', 'wifi', 'status'], header, 1),
+                 (['cmd', 'wifi', 'help'], header + 'SecurityException: denied\n', 1)]
+        for command, output, expected in cases:
+            with self.subTest(command=command, output=output):
+                s = self.run_command(command, output, code=255)
+                self.assertIn(f'RESULT={expected} COMMAND_RC=255', s['result'])
+                self.assertIn('command_rc=255', s['log'])
+                self.assertEqual('help_status_255=accepted' in s['log'], expected == 0)
+
+    def test_nonzero_command_status_survives_capture_and_logging(self):
+        for code in [2, 7, 124, 137, 255]:
+            with self.subTest(code=code):
+                s = self.run_command(['cmd', 'wifi', 'status'], 'Wifi is enabled\n', code)
+                self.assertIn(f'RESULT=1 COMMAND_RC={code} OUTCOME=command_failed', s['result'])
+                self.assertIn(f'command_rc={code}', s['log'])
+
+    def test_binder_error_spellings_fail_even_with_zero_exit(self):
+        for error in ['FAILED_TRANSACTION', 'Failed transaction (2147483646)',
+                      'cmd: Failure calling service wifi', 'Exception while executing WifiShellCommand:']:
+            with self.subTest(error=error):
+                s = self.run_command(['cmd', 'wifi', 'status'], error)
+                self.assertIn('RESULT=1 COMMAND_RC=0 OUTCOME=command_failed', s['result'])
+
+    def test_real_timeout_with_help_text_is_never_success(self):
+        s = self.run_command(['cmd', 'wifi', 'help'], 'Wi-Fi (wifi) commands:\n',
+                             code=255, delay=3, deadline=1)
+        self.assertIn('RESULT=1 COMMAND_RC=124 OUTCOME=command_failed', s['result'])
+        self.assertNotIn('help_status_255=accepted', s['log'])
+        self.assertLess(s['elapsed'], 2.5)
 
 
 class ParserAndMenuTests(unittest.TestCase):

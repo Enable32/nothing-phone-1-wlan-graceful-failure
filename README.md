@@ -4,9 +4,9 @@
 работу Android и Bluetooth при сбое Wi-Fi/WPSS и восстановить Wi-Fi штатным
 путём, если радиомодуль ещё способен запуститься.
 
-**Последняя экспериментальная сборка: v1.4 volume-menu and Wi-Fi recovery TEST.**
+**Последняя экспериментальная сборка: v1.4.1 command transport TEST.**
 
-[Скачать v1.4 TEST](https://raw.githubusercontent.com/Enable32/nothing-phone-1-wlan-graceful-failure/main/dist/Nothing-Phone-1-WLAN-v1.4-UI-RECOVERY-TEST.zip)
+[Скачать v1.4.1 TEST](https://raw.githubusercontent.com/Enable32/nothing-phone-1-wlan-graceful-failure/main/dist/Nothing-Phone-1-WLAN-v1.4.1-UI-RECOVERY-TEST.zip)
 · [История изменений](CHANGELOG.md)
 · [Исходники установленного модуля](module)
 
@@ -15,6 +15,34 @@
 > `5.4.274-qgki-g4670d6bdb795` и поддерживаемые точные SHA-256.
 > Это эксперимент для конкретной сборки и вероятной аппаратной неисправности.
 > Он не ремонтирует плату и не гарантирует отсутствие дальнейших перезагрузок.
+
+## v1.4.1: исправление запуска команд Wi-Fi
+
+В моём отчёте v1.4 остановилась на `cmd wifi help` с ошибкой Binder и
+`attempts=0`: до запроса восстановления она не дошла. Контрольный запуск
+с `/dev/null` на входе и выводом через pipe уже получил справку и статус
+подключённого Wi-Fi. Точный запрет доступа к одному из старых дескрипторов
+этим не установлен; результаты согласуются с проблемой передачи дескрипторов
+терминала или закрытого файла журнала в системную службу.
+
+Я изменил транспорт команд: Android получает pipe вместо файла в `/data/adb`,
+а stdin — `/dev/null`. Настоящий код завершения сохраняется до записи журнала.
+Справка на моём телефоне выводится с кодом **255**; только для точной команды
+`cmd wifi help`, с ожидаемым заголовком и без ошибок, этот код допускается.
+Затем отдельно проверяется наличие всех нужных команд. Для `status`,
+сканирования и восстановления ненулевой код остаётся ошибкой. Оба написания
+`FAILED_TRANSACTION` и `Failed transaction` останавливают выполнение.
+
+Проверка телефона 2026-12-04 показала рабочее подключение Wi-Fi, а не новый
+проведённый модулем цикл восстановления. Обновлённый пункт 3 пока прошёл
+host-тесты; успешное восстановление им на устройстве ещё не подтверждено.
+Драйвер, boot и настройки питания в v1.4.1 не изменены.
+
+В последнем pstore отдельно виден BUG в `hif_ipci_enable_grp_irqs` в цепочке
+runtime PM после сбоя прошивки WLAN. На моём устройстве у WLAN runtime PM
+включён, задержка autosuspend — 500 мс. Это новая исследуемая аварийная ветка,
+а не доказательство, что отключение энергосбережения устранит все сбои.
+v1.4.1 её **не исправляет** и не отключает проверки IRQ или watchdog.
 
 ## v1.4: меню по номерам и ручное восстановление Wi-Fi
 
@@ -51,7 +79,7 @@ Bluetooth. Аппаратный сбой всё ещё может привест
 
 **Драйвер и ранние boot-файлы v1.3 сохранены побайтно.** Для работающего,
 проверенного boot v1.3 не нужна новая прошивка boot или переустановка Magisk.
-Этот пункт ещё не проверен на моём телефоне; host-тесты не заменяют такую проверку.
+Обновлённый пункт 3 ещё не проверен на моём телефоне; host-тесты не заменяют такую проверку.
 
 ## Как всё началось
 
@@ -185,7 +213,7 @@ SHA-256 kernel внутри поддерживаемого boot:
 проверяет точное ядро, Magisk ramdisk и поддерживаемую идентичность исходного
 образа. Обновление Nothing OS или неизвестный boot требуют отдельного анализа.
 
-## Установка v1.4 поверх проверенной v1.3
+## Установка v1.4.1 поверх проверенной v1.3 / v1.4
 
 1. Скачать ZIP по ссылке в начале README.
 2. В Magisk выбрать **Модули → Установить из хранилища** и установить ZIP.
@@ -201,7 +229,7 @@ su -c 'M=/data/adb/modules_update/wlan_graceful_fail_spacewar; [ -f "$M/action.s
 
 ## Первая установка с неподготовленным boot
 
-v1.4 наследует ранний драйвер и сборщик v1.3. Если этот boot ещё не подготовлен,
+v1.4.1 наследует ранний драйвер и сборщик v1.3. Если этот boot ещё не подготовлен,
 пункт 3 откажется делать попытки. Пункт 4 снимает полный датированный backup
 `boot_a`, создаёт отдельный TEST-образ и повторно проверяет его. Оба файла
 сохраняются в `/sdcard/Download`, в раздел сборщик ничего не записывает.
@@ -241,19 +269,22 @@ touch /data/adb/modules/wlan_graceful_fail_spacewar/disable
 
 ## Архив, исходники и проверки
 
-В `dist` доступны новая v1.4 TEST и неизменённый исходный ZIP v1.3.
-Контрольные суммы обоих архивов находятся в [dist/SHA256SUMS](dist/SHA256SUMS).
-`module/` соответствует содержимому нового ZIP v1.4.
+В `dist` доступны v1.4.1 TEST и предыдущие ZIP v1.4 / v1.3.
+Контрольные суммы архивов находятся в [dist/SHA256SUMS](dist/SHA256SUMS).
+`module/` соответствует содержимому нового ZIP v1.4.1.
 
-При разработке v1.4 выполнены **18 host-тестов** с подменой Android и аппаратных
+При разработке v1.4.1 выполнены **24 host-теста** с подменой Android и аппаратных
 операций: навигация меню, очистка обработчика кнопок, возраст сканирования,
 остановка по успеху/отмене/лимиту, несовместимый драйвер/политика, ошибки Binder
 и запрет параллельного запуска. Они исполняют реальный shell-код и парсеры.
+Дополнительные проверки используют настоящий дочерний процесс и timeout:
+stdin `/dev/null`, stdout/stderr pipe при перенаправленном родителе,
+узкое исключение help/255, сохранение ненулевого кода и остановка по таймауту.
 На телефоне новая команда восстановления ещё требует проверки.
 
 Исторические отчёты v1.3 о 20 сценариях обработчиков и 17 проверках упаковки
 сохранены в `module/source/`. Бинарный патч не менялся, эти сценарии при
-публикации v1.4 заново не запускались. Подтверждено побайтное совпадение
+публикации v1.4.1 заново не запускались. Подтверждено побайтное совпадение
 драйверного манифеста, функций бинарного патча, сборщика и ранних boot-файлов.
 
 Проверить архив: `sh tools/verify.sh`.
@@ -261,16 +292,25 @@ touch /data/adb/modules/wlan_graceful_fail_spacewar/disable
 Пересобрать ZIP: `sh tools/build.sh`; пересобранный файл имеет суффикс
 `-repacked.zip` и может отличаться хешем упаковки.
 
-Основной `update.json` сохраняет прежний канал v0.9; TEST-метаданные v1.4
-находятся в `update-test.json`. Новая v1.4 также использует этот TEST-канал.
+Основной `update.json` сохраняет прежний канал v0.9; TEST-метаданные v1.4.1
+находятся в `update-test.json`. Новая v1.4.1 также использует этот TEST-канал.
 Полные фирменные `.ko`, boot-образы и пользовательские дампы не публикуются.
 
+- [AOSP cmd: Binder shellCommand and stdio descriptors](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/cmds/cmd/cmd.cpp)
+- [AOSP BasicShellCommandHandler: help returns -1](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/+/dc3f885ebe8ddc75bd9cf2d567eef4d1ed433a09/android-35/com/android/modules/utils/BasicShellCommandHandler.java)
 - [AOSP WifiShellCommand: trigger-recovery](https://android.googlesource.com/platform/packages/modules/Wifi/+/10cc79ed05/service/java/com/android/server/wifi/WifiShellCommand.java)
 - [AOSP ScanResultUtil: возраст результатов](https://android.googlesource.com/platform/packages/modules/Wifi/+/refs/heads/main/framework/java/android/net/wifi/util/ScanResultUtil.java)
 
 ## English summary
 
-v1.4 TEST adds a numbered volume-key menu and manual Wi-Fi userspace recovery.
+v1.4.1 TEST fixes command FD transport: null stdin and captured pipe output,
+with the real exit status preserved. Only exact `cmd wifi help` may return 255
+with a valid header and no error; required capabilities are checked separately.
+Other nonzero results, Binder errors and timeouts still stop recovery. An
+existing connection is not restarted. The new runtime-PM IRQ panic remains
+unresolved; this UI fix does not change drivers, boot or power settings.
+
+v1.4 added a numbered volume-key menu and manual Wi-Fi userspace recovery.
 Volume Up cycles 1–5; Volume Down runs the selection and cancels further
 recovery requests while running. A fresh scan is tried first, followed by at
 most three Android recovery requests within a 180-second budget. Fresh scan
@@ -307,5 +347,5 @@ backup as well as disabling the module. Diagnostics go to `/sdcard/log`.
 
 Only Spacewar build `2509261631`, the exact documented kernel and known input
 hashes are accepted. The original v1.3 ZIP remains archived unchanged; the current module sources
-include the v1.4 userspace additions. Hardware repair and universal reboot prevention are outside the
+include the v1.4.1 userspace fixes. Hardware repair and universal reboot prevention are outside the
 scope of this module.

@@ -70,22 +70,43 @@ rec_guard() {
 
 # Every Binder command has its own timeout, also capped by the total deadline.
 # Return codes and text errors are both checked: some vendor cmd implementations
-# print FAILED_TRANSACTION while returning zero.
+# print a Binder error while returning zero. Capture through a pipe, with null
+# stdin: Binder must not inherit the root-private report file or a Termux PTY.
 rec_command() {
     rec_cancelled && return 130
     rec_budget || return 124
     REC_TIMEOUT=$((REC_DEADLINE - REC_SECOND))
     [ "$REC_TIMEOUT" -le 8 ] || REC_TIMEOUT=8
     rec_log "--- elapsed=$((REC_SECOND - REC_STARTED)) command: $*"
-    timeout -k 1 "$REC_TIMEOUT" "$@" > "$REC_WORK/command" 2>&1
-    REC_COMMAND_RC=$?
+    if REC_COMMAND_OUTPUT=$(timeout -k 1 "$REC_TIMEOUT" "$@" </dev/null 2>&1); then
+        REC_COMMAND_RC=0
+    else
+        REC_COMMAND_RC=$?
+    fi
+    # Save the real command status before printf/logging can replace it. Do not
+    # pipe cmd into cat/tee: their success must never hide cmd's failure.
+    if ! printf '%s\n' "$REC_COMMAND_OUTPUT" > "$REC_WORK/command"; then
+        unset REC_COMMAND_OUTPUT
+        REC_OUTCOME=command_capture_failed
+        return 1
+    fi
+    unset REC_COMMAND_OUTPUT
     tail -c 16384 "$REC_WORK/command" >> "$REC_LOG"
     rec_log "command_rc=$REC_COMMAND_RC"
-    if [ "$REC_COMMAND_RC" -ne 0 ]; then
+    if grep -Eiq 'FAILED_TRANSACTION|Failed[[:space:]]+transaction|Failure calling service|Unknown command|SecurityException|Permission denied|Permission Denial|(^|[[:space:]])(Error:|Exception:|error:)|Exception while executing|Can.t find service|not supported' "$REC_WORK/command"; then
         REC_OUTCOME=command_failed
         return 1
     fi
-    if grep -Eiq 'FAILED_TRANSACTION|Unknown command|SecurityException|Permission denied|Permission Denial|(^|[[:space:]])(Error:|Exception:|error:)|Can.t find service|not supported' "$REC_WORK/command"; then
+    if [ "$REC_COMMAND_RC" -ne 0 ]; then
+        # AOSP's default help handler returns -1 (shell status 255). Accept
+        # that only for this exact read-only help command with its header;
+        # rec_preflight still verifies every required command in the output.
+        if [ "$REC_COMMAND_RC" = 255 ] && [ "$#" = 3 ] &&
+                [ "$1" = cmd ] && [ "$2" = wifi ] && [ "$3" = help ] &&
+                grep -Eq '^Wi-Fi \(wifi\) commands:[[:space:]]*$' "$REC_WORK/command"; then
+            rec_log "help_status_255=accepted; required commands will be checked"
+            return 0
+        fi
         REC_OUTCOME=command_failed
         return 1
     fi
@@ -263,7 +284,7 @@ recover_wifi() {
     rec_clock || { rec_cleanup; return 1; }
     REC_STARTED=$REC_SECOND
     REC_DEADLINE=$((REC_STARTED + REC_TOTAL_SECONDS))
-    rec_log "=== Manual WLAN userspace recovery v1.4 TEST ==="
+    rec_log "=== Manual WLAN userspace recovery v1.4.1 TEST ==="
     rec_log "$(date) max_attempts=$REC_MAX_ATTEMPTS deadline_seconds=$REC_TOTAL_SECONDS"
     rec_say "Wi-Fi и точка доступа могут временно отключиться. Громкость -: остановить попытки." \
         "Wi-Fi and hotspot may disconnect briefly. Volume Down stops further attempts."

@@ -1,7 +1,7 @@
 id=wlan_graceful_fail_spacewar
 name=Nothing Phone (1) WLAN graceful failure / мягкий отказ Wi-Fi
-version=1.4 volume-menu and Wi-Fi recovery TEST (Spacewar 2509261631)
-versionCode=14
+version=1.4.1 command transport TEST (Spacewar 2509261631)
+versionCode=15
 author=Enable32 / OpenAI Codex analysis
-description=EN: Numbered Action menu and bounded manual Wi-Fi recovery. Existing v1.3 early boot/driver unchanged. RU: Меню по номерам и до 3 попыток восстановления Wi-Fi; ранний boot/драйвер v1.3 сохранены.
+description=EN: Fixes Wi-Fi command transport and help status 255; bounded manual recovery. RU: Исправляет запуск команд Wi-Fi и обработку справки с кодом 255; до 3 попыток восстановления.
 updateJson=https://raw.githubusercontent.com/Enable32/nothing-phone-1-wlan-graceful-failure/main/update-test.json

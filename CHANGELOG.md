@@ -1,5 +1,30 @@
 # Changelog / История изменений
 
+## 1.4.1 TEST — 2026-12-04
+
+- Исправлен транспорт Binder-команд Wi-Fi: stdin /dev/null, stdout/stderr pipe,
+  запись в закрытый журнал после завершения команды, настоящий код возврата.
+- Учтён код 255 только для точной справки cmd wifi help с ожидаемым заголовком
+  и без ошибок. Наличие всех нужных команд по-прежнему проверяется отдельно.
+- Ошибки Binder с написанием Failed transaction, FAILED_TRANSACTION или
+  Failure calling service и ошибки рабочих команд останавливают попытки.
+- Сохранены три попытки / 180 секунд, отмена и проверка свежего сканирования.
+  Уже подключённый Wi-Fi не перезапускается.
+- 24 host-теста, включая настоящий дочерний процесс, типы stdio-дескрипторов,
+  сохранение кодов возврата и настоящий timeout. Полный цикл новой кнопки
+  на телефоне пока не подтверждён.
+- В диагностике 2026-12-04 read-only команды через pipe/null сработали;
+  статус показал подключение Wi-Fi. Частный дамп в репозиторий не добавлен.
+- Новый panic в IRQ/runtime PM остаётся нерешённым. Это исправление команды
+  восстановления, а не исправление всех перезагрузок. Драйвер, boot и настройки
+  питания не менялись. Перепрошивка boot / переустановка Magisk не нужны.
+- Stable update.json сохранён; versionCode TEST-канала увеличен до 15.
+
+English: fix Wi-Fi Binder command FD transport and narrowly accept help/255;
+keep genuine failures and timeouts fatal to the retry loop. Existing connections
+are not reset. 24 host tests; new UI recovery not yet device-verified. Driver,
+early boot and power settings unchanged. The new runtime-PM IRQ panic is unresolved.
+
 ## 1.4 TEST — 2026-11-26
 
 - Меню Action по номерам 1–5: громкость + переключает выбор, громкость −

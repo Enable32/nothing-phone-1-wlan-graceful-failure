@@ -1,7 +1,7 @@
 {
-  "version": "1.4 TEST",
-  "date": "2026-11-26",
-  "passed": 18,
+  "version": "1.4.1 TEST",
+  "date": "2026-12-04",
+  "passed": 24,
   "source": "tests/test_recovery.py",
-  "scope": "Host behavioural tests of shipped shell and parsers with Android/hardware IO mocked; no device recovery or boot verification. Driver and early boot remain byte-identical to v1.3."
+  "scope": "Host behavioural tests of shipped shell/parsers with mocked Android hardware IO plus real child stdio/null/pipe, exit-status and timeout tests. No real device recovery or boot verification. Driver patch, builder and early boot remain byte-identical to v1.3/v1.4."
 }

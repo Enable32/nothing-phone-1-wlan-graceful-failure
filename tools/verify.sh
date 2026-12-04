@@ -2,7 +2,7 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-ZIP="${1:-$ROOT/dist/Nothing-Phone-1-WLAN-v1.4-UI-RECOVERY-TEST.zip}"
+ZIP="${1:-$ROOT/dist/Nothing-Phone-1-WLAN-v1.4.1-UI-RECOVERY-TEST.zip}"
 
 for SCRIPT in \
     "$ROOT"/module/customize.sh \

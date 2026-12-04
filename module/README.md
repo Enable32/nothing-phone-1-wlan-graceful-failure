@@ -1,8 +1,25 @@
-# Nothing Phone (1) WLAN Graceful Failure v1.4 — TEST
+# Nothing Phone (1) WLAN Graceful Failure v1.4.1 — TEST
 
 Только Spacewar `2509261631`, ядро `5.4.274-qgki-g4670d6bdb795`.
 v1.4 добавляет меню и ручное восстановление Wi-Fi. Драйвер, его бинарный патч
 и ранние boot-файлы сохранены от v1.3 без изменений.
+
+## Исправление v1.4.1
+
+Команды `cmd wifi` получают `/dev/null` на входе и вывод через pipe.
+Скрипт записывает ответ в файл уже после завершения команды и сохраняет
+настоящий код возврата. Это исключает передачу файла журнала в `/data/adb`
+или Termux PTY как стандартных дескрипторов Binder-команды.
+
+Только `cmd wifi help` с кодом 255, ожидаемым заголовком и без ошибок
+допускается как справка; затем проверяется наличие всех нужных команд.
+Ошибки рабочих команд, таймауты и ошибки Binder по-прежнему останавливают
+попытки. Если Wi-Fi уже подключён и wlan0 активен, перезапуск не запрашивается.
+
+Драйвер и boot не меняются. Падение IRQ/runtime PM из нового pstore пока
+не исправлено; настройки энергосбережения эта версия также не меняет.
+Успех read-only диагностики телефона не означает, что весь цикл пункта 3
+уже проверен на устройстве.
 
 ## Меню Action
 
@@ -125,7 +142,7 @@ Host-проверки в `tests/test_recovery.py` репозитория вып�
 
 ## English
 
-v1.4 TEST adds a numbered volume-key Action menu and bounded manual userspace
+v1.4.1 TEST fixes command transport and help/255 handling. v1.4 added a numbered volume-key Action menu and bounded manual userspace
 Wi-Fi recovery. Volume Up cycles 1–5, Volume Down runs the selection. During
 recovery Volume Down cancels further requests. Options: uptime, one dump,
 Wi-Fi recovery, backup/test boot, exit.
@@ -144,3 +161,6 @@ payload are unchanged. Existing verified v1.3 boot and Magisk need no reflashing
 for this UI update. Logs are written to `/sdcard/log`.
 
 This release has host behavioural tests and still needs device verification.
+
+The new IRQ/runtime-PM panic remains unresolved. v1.4.1 preserves drivers,
+boot and power settings. Host tests include real child stdio and timeout checks.
